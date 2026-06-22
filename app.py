@@ -2,6 +2,7 @@ import app
 import asyncio
 import json
 import sys
+import ota
 from app_components import clear_background
 from tildagonos import tildagonos
 from system.eventbus import eventbus
@@ -38,6 +39,7 @@ COLORS = [
 
 # A=UP  B=RIGHT  C=CONFIRM  D=DOWN  E=LEFT  F=CANCEL
 
+VIEW_FW_ERROR = -1
 VIEW_INBOX = 0
 VIEW_ALERT = 1
 VIEW_APPS = 2
@@ -81,6 +83,60 @@ def _wrap(text, width):
     return lines
 
 
+# Minimum firmware with the BLE bonding fix: 2.0.0-alpha.5
+_FW_MIN = (2, 0, 0, ("alpha", "5"))
+
+
+def _parse_version(s):
+    """(major, minor, patch, prerelease_tuple) or None for a dev/custom build.
+    Empty prerelease tuple = a final release (ranks above any prerelease)."""
+    if not s:
+        return None
+    s = s.strip().lstrip("v")
+    if "+" in s:                       # drop build metadata
+        s = s.split("+", 1)[0]
+    pre = ()
+    if "-" in s:
+        s, pre_s = s.split("-", 1)
+        pre = tuple(pre_s.split("."))
+    parts = s.split(".")
+    if not parts or not parts[0].isdigit():
+        return None                    # e.g. "HEAD-HASH-NOTFOUND"
+    nums = [int(p) if p.isdigit() else 0 for p in parts[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2], pre)
+
+
+def _pre_ge(a, b):
+    """Semver prerelease precedence: True if a >= b. Empty tuple = release."""
+    if not a:
+        return True            # release (or equal-empty) >= anything
+    if not b:
+        return False           # b is release, a is a prerelease
+    for x, y in zip(a, b):
+        xd, yd = x.isdigit(), y.isdigit()
+        if xd and yd:
+            if int(x) != int(y):
+                return int(x) > int(y)
+        elif xd != yd:
+            return not xd       # numeric identifiers rank below alphanumeric
+        elif x != y:
+            return x > y
+    if len(a) != len(b):
+        return len(a) > len(b)  # longer prerelease ranks higher
+    return True                 # equal
+
+
+def _firmware_ok(version_str):
+    v = _parse_version(version_str)
+    if v is None:
+        return True             # unknown/dev build: don't nag
+    if v[:3] != _FW_MIN[:3]:
+        return v[:3] > _FW_MIN[:3]
+    return _pre_ge(v[3], _FW_MIN[3])
+
+
 class TildaANCSApp(app.App):
     def __init__(self):
         super().__init__()
@@ -103,6 +159,14 @@ class TildaANCSApp(app.App):
         self.detail_item = None
 
         self.ancs = None
+
+        # Firmware version check (BLE bonding fix landed in 2.0.0-alpha.5).
+        self.fw_version = None
+        try:
+            self.fw_version = ota.get_version()
+        except Exception:
+            self.fw_version = None
+        self.fw_ok = _firmware_ok(self.fw_version)
 
     # ---- Persistence ----
 
@@ -198,6 +262,20 @@ class TildaANCSApp(app.App):
         pass
 
     async def run(self, render_update):
+        if not self.fw_ok:
+            # The BLE bonding fix only exists in 2.0.0-alpha.5+.  The app can't
+            # work without it, so show the error and exit on any button.
+            self.view = VIEW_FW_ERROR
+            await render_update()
+            while True:
+                for btn in ("CONFIRM", "CANCEL", "UP", "DOWN", "LEFT", "RIGHT"):
+                    if self.buttons.get(BUTTON_TYPES[btn]):
+                        self.buttons.clear()
+                        self.minimise()
+                        return
+                await asyncio.sleep(0.05)
+                await render_update()
+
         if ANCSClient is not None:
             try:
                 self.ancs = ANCSClient(
@@ -332,7 +410,9 @@ class TildaANCSApp(app.App):
 
     def draw(self, ctx):
         clear_background(ctx)
-        if self.view == VIEW_INBOX:
+        if self.view == VIEW_FW_ERROR:
+            self._draw_fw_error(ctx)
+        elif self.view == VIEW_INBOX:
             self._draw_inbox(ctx)
         elif self.view == VIEW_ALERT:
             self._draw_alert(ctx)
@@ -559,6 +639,34 @@ class TildaANCSApp(app.App):
         ctx.font_size = 14
         ctx.rgb(0.3, 0.3, 0.3)
         ctx.move_to(0, 40).text("C:yes  F:no")
+
+        ctx.restore()
+
+    def _draw_fw_error(self, ctx):
+        ctx.save()
+        ctx.text_align = ctx.CENTER
+
+        ctx.font_size = 22
+        ctx.rgb(1, 0.3, 0.3)
+        ctx.move_to(0, -60).text("Firmware too old")
+
+        ctx.font_size = 13
+        ctx.rgb(0.8, 0.8, 0.8)
+        ctx.move_to(0, -30).text("BLE bonding needs")
+        ctx.move_to(0, -13).text("firmware 2.0.0-alpha.5+")
+
+        ctx.font_size = 12
+        ctx.rgb(0.6, 0.6, 0.6)
+        ctx.move_to(0, 12).text("Installed: " + _truncate(self.fw_version or "?", 18))
+
+        ctx.font_size = 12
+        ctx.rgb(0.6, 0.6, 0.6)
+        ctx.move_to(0, 40).text("Update the badge, then")
+        ctx.move_to(0, 56).text("reopen this app")
+
+        ctx.font_size = 10
+        ctx.rgb(0.3, 0.3, 0.3)
+        ctx.move_to(0, 82).text("press any button to exit")
 
         ctx.restore()
 
