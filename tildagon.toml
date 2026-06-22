@@ -8,6 +8,6 @@ class = "TildaANCSApp"
 [metadata]
 author = "Sam Machin"
 license = "MIT"
-url = "https://github.com/sammachin/TildaANCS"
+url = "https://github.com/sammachin/Tildagon-ANCS"
 description = "iOS push notifications via Apple Notification Center Service"
 version = "1.0.0"
