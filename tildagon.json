@@ -1,0 +1,24 @@
+{
+  "app": {
+    "name": "iOS Notifications",
+    "category": "Badge"
+  },
+  "entry": {
+    "class": "TildaANCSApp"
+  },
+  "metadata": {
+    "author": "Sam Machin",
+    "license": "MIT",
+    "url": "https://github.com/sammachin/Tildagon-ANCS",
+    "description": "iOS push notifications via Apple Notification Center Service",
+    "version": "1.0.1",
+    "providedCapabilities": [
+      {
+        "capability": {
+          "type": "ProvidedCapability",
+          "identifier": "https://tildagon.badge.emfcamp.org/capabilities/registry/notification"
+        }
+      }
+    ]
+  }
+}
