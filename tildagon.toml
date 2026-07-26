@@ -11,3 +11,8 @@ license = "MIT"
 url = "https://github.com/sammachin/Tildagon-ANCS"
 description = "iOS push notifications via Apple Notification Center Service"
 version = "1.0.1"
+
+[[metadata.providedCapabilities]]
+type = "ProvidedCapability"
+capability = { type = "Capability", identifier = "https://tildagon.badge.emfcamp.org/capabilities/registry/notification" }
+

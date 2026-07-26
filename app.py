@@ -9,6 +9,7 @@ from system.eventbus import eventbus
 from system.patterndisplay.events import PatternDisable, PatternEnable
 from system.scheduler.events import RequestForegroundPushEvent
 from events.input import Buttons, BUTTON_TYPES
+from events.custom import CustomEvent
 
 _dir = __file__.rsplit("/", 1)[0] if "/" in __file__ else "."
 
@@ -228,6 +229,13 @@ class TildaANCSApp(app.App):
         self.current_alert = notif
         self.view = VIEW_ALERT
         eventbus.emit(RequestForegroundPushEvent(self))
+
+        eventbus.emit(CustomEvent(type="notification", data={
+            "app":notif.get("app",""),
+            "title":notif.get("title",""),
+            "message":notif.get("message",""),
+            "via":"ancs",
+        }))
 
     # ---- LED control ----
 
