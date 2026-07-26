@@ -14,8 +14,9 @@
     "version": "1.0.1",
     "providedCapabilities": [
       {
+        "type": "ProvidedCapability",
         "capability": {
-          "type": "ProvidedCapability",
+          "type": "Capability",
           "identifier": "https://tildagon.badge.emfcamp.org/capabilities/registry/notification"
         }
       }
