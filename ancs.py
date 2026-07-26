@@ -206,6 +206,14 @@ class ANCSClient:
 
         self._connect_failures = 0
 
+        # ANCS requires GetNotificationAttributes requests to be serialized -
+        # only one may be outstanding at a time. The initial subscribe often
+        # triggers a burst of "Added" events for the phone's entire existing
+        # notification backlog, so incoming uids are queued here and sent one
+        # at a time as each Data Source response completes.
+        self._pending_uids = []
+        self._request_in_flight = False
+
     def clear_bonds(self):
         self._secrets.clear()
 
@@ -258,6 +266,8 @@ class ANCSClient:
         self._data_src_cccd = 0
         self._discovered_cccds = []
         self._attr_buffer = bytearray()
+        self._pending_uids = []
+        self._request_in_flight = False
         self._state = 0  # IDLE
 
     def _irq(self, event, data):
@@ -269,6 +279,8 @@ class ANCSClient:
             return None
 
     def _irq_dispatch(self, event, data):
+        import time
+
         if event == _IRQ_CENTRAL_CONNECT:
             conn_handle, _addr_type, _addr = data
             self._conn_handle = conn_handle
@@ -417,6 +429,8 @@ class ANCSClient:
                 _log("error", "Notification subscribe failed")
 
     def _request_notification_attributes(self, uid):
+        import time
+
         if not self._ctrl_pt_found:
             return
         cmd = bytearray()
@@ -445,12 +459,22 @@ class ANCSClient:
         if len(data) < 8:
             return
         event_id = data[0]
-        self._pending_event_id = event_id
-        self._pending_event_flags = data[1]
-        self._pending_category_id = data[2]
+        event_flags = data[1]
+        category_id = data[2]
         uid = data[4] | (data[5] << 8) | (data[6] << 16) | (data[7] << 24)
         if event_id == _ANCS_EVENT_ADDED:
-            self._request_notification_attributes(uid)
+            self._pending_uids.append((uid, event_id, event_flags, category_id))
+            self._send_next_request()
+
+    def _send_next_request(self):
+        if self._request_in_flight or not self._pending_uids or not self._ctrl_pt_found:
+            return
+        uid, event_id, event_flags, category_id = self._pending_uids.pop(0)
+        self._pending_event_id = event_id
+        self._pending_event_flags = event_flags
+        self._pending_category_id = category_id
+        self._request_in_flight = True
+        self._request_notification_attributes(uid)
 
     def _handle_data_source(self, data):
         self._attr_buffer.extend(data)
@@ -458,6 +482,8 @@ class ANCSClient:
         if result is not None:
             self._emit(result)
             self._attr_buffer = bytearray()
+            self._request_in_flight = False
+            self._send_next_request()
 
     def _parse_notification_attributes(self, data):
         if len(data) < 5:

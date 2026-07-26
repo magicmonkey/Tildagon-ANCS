@@ -203,6 +203,7 @@ class TildaANCSApp(app.App):
     # ---- Notification processing ----
 
     def _process_notification(self, notif):
+        import time
         if notif.get("event") != "added":
             return
 
